@@ -45,6 +45,7 @@ jobs:
           tests.test_qt_workspace_views
           tests.test_qt_readonly_report
           tests.test_qt_operations_bridge
+          tests.test_offline_sarif
 
       - name: Freeze the offline preview and verify the Windows installer
         env:

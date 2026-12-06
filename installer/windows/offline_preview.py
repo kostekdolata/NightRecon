@@ -4,10 +4,28 @@ import os
 from pathlib import Path
 import sys
 
-from PySide6.QtWidgets import QApplication, QPushButton
+from PySide6.QtWidgets import QApplication, QFileDialog, QMessageBox, QPushButton
+
+from red_night_app.offline_sarif import summarize_sarif
 
 from red_night_app.operations_read_model import OperationsSnapshot
 from red_night_app.qt_operations_shell import NAVIGATION, build_window
+
+
+def _open_sarif(window) -> None:
+    selected, _ = QFileDialog.getOpenFileName(
+        window, "Open a local SARIF report", "", "SARIF reports (*.sarif *.sarif.json);;JSON (*.json)"
+    )
+    if not selected:
+        return
+    try:
+        summary = summarize_sarif(Path(selected))
+    except OSError:
+        QMessageBox.warning(window, "Unable to read report", "The selected file could not be read.")
+    except ValueError as exc:
+        QMessageBox.warning(window, "Unsupported report", str(exc))
+    else:
+        QMessageBox.information(window, "Read-only SARIF summary", summary.describe())
 
 
 def main() -> int:
@@ -21,6 +39,9 @@ def main() -> int:
         )
     window = build_window(operations_snapshot=snapshot, enable_host_inventory=False)
     window.setWindowTitle("Red Night Offline Preview")
+    file_menu = window.menuBar().addMenu("&File")
+    import_report = file_menu.addAction("Open &SARIF report…")
+    import_report.triggered.connect(lambda _checked=False: _open_sarif(window))
     window.show()
     if not smoke:
         return app.exec()
