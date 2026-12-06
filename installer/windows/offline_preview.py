@@ -1,18 +1,21 @@
 """Windows entry point for the offline, read-only beta preview."""
+from collections import deque
+from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
 import sys
 
+from PySide6.QtCore import QIODevice, QSaveFile
 from PySide6.QtWidgets import QApplication, QFileDialog, QMessageBox, QPushButton
 
-from red_night_app.offline_sarif import summarize_sarif
+from red_night_app.offline_sarif import SarifSummary, summarize_sarif
 
 from red_night_app.operations_read_model import OperationsSnapshot
 from red_night_app.qt_operations_shell import NAVIGATION, build_window
 
 
-def _open_sarif(window) -> None:
+def _open_sarif(window, record) -> SarifSummary | None:
     selected, _ = QFileDialog.getOpenFileName(
         window, "Open a local SARIF report", "", "SARIF reports (*.sarif *.sarif.json);;JSON (*.json)"
     )
@@ -21,11 +24,67 @@ def _open_sarif(window) -> None:
     try:
         summary = summarize_sarif(Path(selected))
     except OSError:
+        record("SARIF import failed: file not readable")
         QMessageBox.warning(window, "Unable to read report", "The selected file could not be read.")
     except ValueError as exc:
+        record("SARIF import rejected: unsupported report")
         QMessageBox.warning(window, "Unsupported report", str(exc))
     else:
+        record("SARIF summary imported")
         QMessageBox.information(window, "Read-only SARIF summary", summary.describe())
+        return summary
+    return None
+
+
+def _export_sarif(window, summary: SarifSummary, record) -> None:
+    selected, _ = QFileDialog.getSaveFileName(
+        window, "Save redacted SARIF summary", "sarif-summary.json", "JSON (*.json)"
+    )
+    if not selected:
+        return
+    output = QSaveFile(selected)
+    payload = summary.to_json().encode("utf-8")
+    saved = False
+    if output.open(QIODevice.OpenModeFlag.WriteOnly):
+        if output.write(payload) == len(payload):
+            saved = output.commit()
+        else:
+            output.cancelWriting()
+    if not saved:
+        record("SARIF summary export failed")
+        QMessageBox.warning(window, "Unable to save summary", "The summary could not be saved.")
+        return
+    record("Redacted SARIF summary exported")
+    window.statusBar().showMessage("Redacted summary saved.", 5000)
+
+
+def _bind_preview_menu(window) -> None:
+    history: deque[str] = deque(maxlen=25)
+    summary: SarifSummary | None = None
+
+    def record(event: str) -> None:
+        history.append(f"{datetime.now(timezone.utc):%Y-%m-%d %H:%M:%SZ}  {event}")
+
+    def load() -> None:
+        nonlocal summary
+        loaded = _open_sarif(window, record)
+        if loaded is not None:
+            summary = loaded
+            export.setEnabled(True)
+
+    def save() -> None:
+        if summary is not None:
+            _export_sarif(window, summary, record)
+
+    file_menu = window.menuBar().addMenu("&File")
+    file_menu.addAction("Open &SARIF report…", load)
+    export = file_menu.addAction("Export last SARIF &summary…", save)
+    export.setEnabled(False)
+    audit_menu = window.menuBar().addMenu("&Audit")
+    audit_menu.addAction("View session &history", lambda: QMessageBox.information(
+        window, "Local session history (not saved)",
+        "\n".join(history) or "No imports or exports in this session.",
+    ))
 
 
 def main() -> int:
@@ -39,9 +98,7 @@ def main() -> int:
         )
     window = build_window(operations_snapshot=snapshot, enable_host_inventory=False)
     window.setWindowTitle("Red Night Offline Preview")
-    file_menu = window.menuBar().addMenu("&File")
-    import_report = file_menu.addAction("Open &SARIF report…")
-    import_report.triggered.connect(lambda _checked=False: _open_sarif(window))
+    _bind_preview_menu(window)
     window.show()
     if not smoke:
         return app.exec()

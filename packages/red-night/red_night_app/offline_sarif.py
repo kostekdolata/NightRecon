@@ -13,6 +13,16 @@ class SarifSummary:
     runs: int
     counts: tuple[int, ...]
 
+    def to_json(self) -> str:
+        document = {
+            "schema": "rednight.offline-sarif-summary.v1",
+            "runs": self.runs,
+            "recorded_results": sum(self.counts),
+            "explicit_levels": dict(zip(_LEVELS[:-1], self.counts[:-1])),
+            "level_not_stated": self.counts[-1],
+        }
+        return json.dumps(document, indent=2, sort_keys=True) + "\n"
+
     def describe(self) -> str:
         labels = ("Error", "Warning", "Note", "None", "Not stated")
         lines = [f"Runs: {self.runs}", f"Recorded results: {sum(self.counts)}", ""]

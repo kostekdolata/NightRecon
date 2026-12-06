@@ -32,6 +32,14 @@ class TestOfflineSarif(unittest.TestCase):
         self.assertEqual(summary.runs, 2)
         self.assertEqual(summary.counts, (1, 0, 1, 1, 1))
         self.assertNotIn("secret source", summary.describe())
+        self.assertNotIn("secret source", summary.to_json())
+        self.assertEqual(json.loads(summary.to_json()), {
+            "schema": "rednight.offline-sarif-summary.v1",
+            "runs": 2,
+            "recorded_results": 4,
+            "explicit_levels": {"error": 1, "warning": 0, "note": 1, "none": 1},
+            "level_not_stated": 1,
+        })
 
     def test_rejects_invalid_results_and_unknown_levels(self):
         for results in ({}, [0], [{"level": []}], [{"level": "critical"}]):

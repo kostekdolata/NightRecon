@@ -1,0 +1,12 @@
+# Red Night Offline Preview
+
+This separate Windows preview runs without the Red engine. It opens local SARIF 2.1.0 reports, shows aggregate counts, and exports a redacted JSON summary. It does not discover targets, execute integrations, or match findings to exploits.
+
+1. Open **Red Night Offline Preview** from the Windows Start menu.
+2. Use **File → Open SARIF report** and select an existing report (up to 8 MiB).
+3. Use **File → Export last SARIF summary** to save the most recent successful import's counts. A missing result level is reported separately and not inferred.
+4. Use **Audit → View session history** to see recent import and export outcomes. History is kept in memory, omits paths and raw evidence, and is cleared when you close the preview.
+
+Imports never write to the input file or follow links referenced by it. Exported JSON contains counts only; it is not a finding-level report and does not verify whether a finding is real.
+
+The Windows preview CI validates the dedicated installer, Start-menu launch, and uninstall on the development branch. This preview is not the full Red Night installer.
