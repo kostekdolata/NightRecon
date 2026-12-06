@@ -40,7 +40,10 @@ try {
     $env:REDNIGHT_OFFLINE_PREVIEW_SMOKE = "1"
     $Snapshot = Join-Path $Build "RedNightOfflinePreview-Dashboard.png"
     $env:REDNIGHT_OFFLINE_PREVIEW_SNAPSHOT = $Snapshot
-    $Launched = Start-Process -FilePath $Shortcut -PassThru
+    # Qt resolves the relative virtual-screen config from the shortcut's working directory.
+    $VirtualDisplay = Join-Path $Root "red-night-display.json"
+    if (Test-Path $VirtualDisplay) { Copy-Item -LiteralPath $VirtualDisplay -Destination $App }
+    $Launched = Start-Process -FilePath $Shortcut -WorkingDirectory $App -PassThru
     if ($Launched -and -not $Launched.WaitForExit(60000)) {
         $Launched.Kill()
         throw "The offline preview did not exit after the smoke check."
@@ -55,6 +58,8 @@ try {
     Remove-Item Env:REDNIGHT_OFFLINE_PREVIEW_SMOKE -ErrorAction SilentlyContinue
     Remove-Item Env:REDNIGHT_OFFLINE_PREVIEW_SNAPSHOT -ErrorAction SilentlyContinue
     Remove-Item $Marker -ErrorAction SilentlyContinue
+    $CopiedDisplay = Join-Path $App "red-night-display.json"
+    if (Test-Path $CopiedDisplay) { Remove-Item -LiteralPath $CopiedDisplay }
     $Uninstaller = Join-Path $App "unins000.exe"
     if (Test-Path $Uninstaller) {
         $Removed = Start-Process $Uninstaller -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART" -Wait -PassThru

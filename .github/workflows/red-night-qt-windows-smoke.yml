@@ -38,8 +38,9 @@ jobs:
       - name: Configure a reference-size offscreen desktop
         shell: pwsh
         run: |
-          $display = Join-Path $env:RUNNER_TEMP "red-night-display.json"
+          $display = "red-night-display.json"
           '{"screens":[{"name":"Reference","width":1600,"height":1000,"logicalDpi":96,"logicalBaseDpi":96,"dpr":1}]}' | Set-Content -Encoding utf8NoBOM $display
+          # Qt uses colons to split platform arguments; a Windows drive prefix is not valid here.
           "QT_QPA_PLATFORM=offscreen:configfile=$display" | Add-Content -Encoding utf8NoBOM $env:GITHUB_ENV
       - name: Require a working reference-size Qt backend
         run: python -c "from PySide6.QtWidgets import QApplication; app = QApplication([]); assert app.platformName() == 'offscreen'; assert app.primaryScreen().size().width() == 1600"
