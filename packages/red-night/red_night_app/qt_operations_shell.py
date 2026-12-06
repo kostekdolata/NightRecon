@@ -75,9 +75,9 @@ def build_window(operations_snapshot=None, *, enable_host_inventory=True):
     snapshot_warnings = operations_snapshot.warnings if operations_snapshot is not None else ()
 
     from PySide6.QtCore import Qt, QRectF, QTimer
-    from PySide6.QtGui import QColor, QIcon, QPainter, QLinearGradient, QPixmap, QPainterPath
+    from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QLinearGradient, QPixmap, QPainterPath
     from PySide6.QtWidgets import (
-        QButtonGroup, QFrame, QHBoxLayout, QLabel, QMainWindow, QPushButton,
+        QBoxLayout, QButtonGroup, QFrame, QHBoxLayout, QLabel, QMainWindow, QPushButton,
         QScrollArea, QSplitter, QTextEdit, QVBoxLayout, QWidget, QGridLayout, QLineEdit,
     )
 
@@ -113,11 +113,23 @@ def build_window(operations_snapshot=None, *, enable_host_inventory=True):
                 painter.fillRect(art_rect, shade)
             painter.end()
 
+    class DashboardScroll(QScrollArea):
+        """Reflow the dashboard rather than squeezing desktop columns."""
+        on_width_changed = None
+
+        def resizeEvent(self, event):
+            super().resizeEvent(event)
+            if self.on_width_changed is not None:
+                self.on_width_changed(self.viewport().width())
+
     class RedNightWindow(QMainWindow):
         def __init__(self):
             super().__init__()
             self.setWindowTitle("Red Night | Professional Assessment Operations")
             self.resize(1440, 900)
+            base_font = QFont("Segoe UI")
+            base_font.setPixelSize(13)
+            self.setFont(base_font)
             self.setStyleSheet(STYLESHEET)
             if not icon.isNull():
                 self.setWindowIcon(QIcon(icon))
@@ -168,7 +180,7 @@ def build_window(operations_snapshot=None, *, enable_host_inventory=True):
             sidebar_layout.addWidget(footer)
             splitter.addWidget(sidebar)
 
-            scroller = QScrollArea()
+            scroller = DashboardScroll()
             scroller.setWidgetResizable(True)
             scroller.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
             scroller.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
@@ -188,6 +200,7 @@ def build_window(operations_snapshot=None, *, enable_host_inventory=True):
             top.setContentsMargins(4, 0, 4, 0)
             heading = QLabel("Assessment Operations")
             heading.setObjectName("heading")
+            heading.setWordWrap(True)
             top.addWidget(heading)
             top.addStretch()
             search = QLineEdit()
@@ -197,6 +210,7 @@ def build_window(operations_snapshot=None, *, enable_host_inventory=True):
             search.setMaximumWidth(290)
             top.addWidget(search)
             badge = QLabel("●  READ-ONLY MODE")
+            badge.setWordWrap(True)
             badge.setStyleSheet("color: #FF576B; padding-left: 16px; font-weight: bold;")
             top.addWidget(badge)
             layout.addWidget(topbar)
@@ -217,12 +231,12 @@ def build_window(operations_snapshot=None, *, enable_host_inventory=True):
             hero_text = QLabel("Review evidence. Build your report.")
             hero_text.setStyleSheet("color: #CAD0DB; letter-spacing: 2px; font-size: 13px;")
             hero_layout.addWidget(hero_text)
-            hero_row = QHBoxLayout()
+            hero_row = QBoxLayout(QBoxLayout.LeftToRight)
             hero_row.setSpacing(13)
             hero_row.addWidget(hero, 7)
             status = QFrame()
             status.setObjectName("card")
-            status.setMinimumWidth(210)
+            status.setMinimumWidth(165)
             status_layout = QVBoxLayout(status)
             status_layout.setContentsMargins(20, 20, 20, 20)
             status_title = QLabel("SESSION STATUS")
@@ -240,6 +254,7 @@ def build_window(operations_snapshot=None, *, enable_host_inventory=True):
             layout.addLayout(hero_row)
 
             summary = QGridLayout()
+            metric_cards = []
             summary.setHorizontalSpacing(13)
             summary.setVerticalSpacing(13)
             for col, (value, title, symbol) in enumerate((
@@ -277,6 +292,7 @@ def build_window(operations_snapshot=None, *, enable_host_inventory=True):
                     "background: qlineargradient(x1:0,y1:0,x2:1,y2:0,"
                     "stop:0 #FA304C,stop:0.55 #A21B35,stop:1 transparent);")
                 card_layout.addWidget(accent_line)
+                metric_cards.append(card)
                 summary.addWidget(card, 0, col)
                 summary.setColumnStretch(col, 1)
             layout.addLayout(summary)
@@ -390,6 +406,28 @@ def build_window(operations_snapshot=None, *, enable_host_inventory=True):
             notice.setWordWrap(True)
             layout.addWidget(notice)
             layout.addStretch()
+
+            current_columns = None
+
+            def reflow(width):
+                nonlocal current_columns
+                columns = 4 if width >= 1160 else 2 if width >= 520 else 1
+                if columns == current_columns:
+                    return
+                current_columns = columns
+                desktop = columns == 4
+                hero_row.setDirection(QBoxLayout.LeftToRight if desktop
+                                      else QBoxLayout.TopToBottom)
+                lower.setOrientation(Qt.Horizontal if desktop else Qt.Vertical)
+                lower.setSizes([415, 350, 315] if desktop else [235, 250, 200])
+                search.setVisible(desktop)
+                for col in range(4):
+                    summary.setColumnStretch(col, int(col < columns))
+                for index, card in enumerate(metric_cards):
+                    summary.removeWidget(card)
+                    summary.addWidget(card, index // columns, index % columns)
+
+            scroller.on_width_changed = reflow
 
             self._workspace_label = heading
             self.navigation.idClicked.connect(self._navigate)
