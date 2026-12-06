@@ -46,7 +46,9 @@ class TestOfflinePreviewMenu(unittest.TestCase):
                  if frame.accessibleName()}
         hero = bounds(window.findChild(QFrame, "hero"))
         status = cards["Session Status"]
-        viewport = window.findChild(QScrollArea).viewport().size()
+        scroll = window.findChild(QScrollArea)
+        self.assertEqual(scroll.horizontalScrollBar().maximum(), 0)
+        viewport = scroll.viewport().size()
         self.assertEqual(hero.y(), status.y(), f"{window.size()=}, {viewport=}")
         self.assertLess(hero.right(), status.left())
         self.assertGreater(hero.width() / (hero.width() + status.width()), .61)

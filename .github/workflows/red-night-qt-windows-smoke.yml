@@ -42,8 +42,10 @@ jobs:
           '{"screens":[{"name":"Reference","width":1600,"height":1000,"logicalDpi":96,"logicalBaseDpi":96,"dpr":1}]}' | Set-Content -Encoding utf8NoBOM $display
           # Qt uses colons to split platform arguments; a Windows drive prefix is not valid here.
           "QT_QPA_PLATFORM=offscreen:configfile=$display" | Add-Content -Encoding utf8NoBOM $env:GITHUB_ENV
+          # Offscreen uses a FreeType font directory rather than native Windows font lookup.
+          "QT_QPA_FONTDIR=$(Join-Path $env:WINDIR 'Fonts')" | Add-Content -Encoding utf8NoBOM $env:GITHUB_ENV
       - name: Require a working reference-size Qt backend
-        run: python -c "from PySide6.QtWidgets import QApplication; app = QApplication([]); assert app.platformName() == 'offscreen'; assert app.primaryScreen().size().width() == 1600"
+        run: python -c "from PySide6.QtWidgets import QApplication; from PySide6.QtGui import QFontDatabase; app = QApplication([]); assert app.platformName() == 'offscreen'; assert app.primaryScreen().size().width() == 1600; assert QFontDatabase.hasFamily('Segoe UI'), QFontDatabase.families()"
       - name: Exercise UI controls and synthetic read-only reports
         run: >-
           python -m unittest -v

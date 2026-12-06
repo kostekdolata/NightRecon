@@ -7,7 +7,7 @@ from pathlib import Path
 import sys
 
 from PySide6.QtCore import QIODevice, QSaveFile, QSize
-from PySide6.QtWidgets import QApplication, QFileDialog, QMessageBox, QPushButton
+from PySide6.QtWidgets import QApplication, QFileDialog, QMessageBox, QPushButton, QScrollArea
 
 from red_night_app.offline_sarif import SarifSummary, summarize_sarif
 
@@ -124,6 +124,10 @@ def main() -> int:
     if visual_snapshot:
         window.resize(1440, 900)
         app.processEvents()
+        if not window.fontMetrics().inFont("R"):
+            raise RuntimeError("Cannot render the dashboard text on the visual test runner")
+        if window.findChild(QScrollArea).horizontalScrollBar().maximum():
+            raise RuntimeError("Dashboard is wider than the reference viewport")
         if not window.grab().save(visual_snapshot, "PNG"):
             raise RuntimeError("Could not capture the installed dashboard")
     for name, view, expected in (
