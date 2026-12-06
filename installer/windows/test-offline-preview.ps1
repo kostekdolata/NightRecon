@@ -11,6 +11,7 @@ if (-not (Test-Path $Iscc)) { throw "Inno Setup compiler not found." }
 
 python -m PyInstaller --noconfirm --clean --onedir --windowed --name RedNightOfflinePreview `
     --distpath $Bundle --workpath (Join-Path $Build "work") --specpath $Build `
+    --add-data "$(Join-Path $Root 'packages/red-night/red_night_app/artwork'):red_night_app/artwork" `
     --paths (Join-Path $Root "packages/red-night") --exclude-module nightrecon_red_engine `
     (Join-Path $PSScriptRoot "offline_preview.py")
 if ($LASTEXITCODE -ne 0) { throw "Could not freeze the offline preview." }

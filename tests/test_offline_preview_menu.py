@@ -7,7 +7,7 @@ import unittest
 from unittest.mock import patch
 
 try:
-    from PySide6.QtWidgets import QApplication
+    from PySide6.QtWidgets import QApplication, QFrame, QScrollArea
 except ImportError:
     QApplication = None
 
@@ -19,6 +19,16 @@ class TestOfflinePreviewMenu(unittest.TestCase):
         with patch.dict(os.environ, {"QT_QPA_PLATFORM": "offscreen"}):
             cls.app = QApplication.instance() or QApplication([])
 
+    def test_dashboard_fits_compact_desktop_without_horizontal_scroll(self):
+        from installer.windows import offline_preview as preview
+        window = preview.build_window(enable_host_inventory=False)
+        self.addCleanup(window.close)
+        preview._bind_preview_menu(window)
+        window.resize(1024, 768)
+        window.show()
+        self.app.processEvents()
+        self.assertEqual(window.findChild(QScrollArea).horizontalScrollBar().maximum(), 0)
+
     def test_import_export_and_history_never_expose_source_content(self):
         from installer.windows import offline_preview as preview
 
@@ -28,6 +38,9 @@ class TestOfflinePreviewMenu(unittest.TestCase):
         file_menu, audit_menu = (action.menu() for action in window.menuBar().actions())
         load, save = file_menu.actions()
         self.assertFalse(save.isEnabled())
+        self.assertFalse(window.windowIcon().isNull())
+        self.assertFalse(window.findChild(QFrame, "hero").art.isNull())
+        self.assertTrue(all(button.isEnabled() for button in window.offline_shortcuts))
 
         with TemporaryDirectory() as path:
             report = Path(path) / "private-filename.sarif"
@@ -40,7 +53,7 @@ class TestOfflinePreviewMenu(unittest.TestCase):
             }), encoding="utf-8")
             with patch.object(preview.QFileDialog, "getOpenFileName", return_value=(str(report), "")):
                 with patch.object(preview.QMessageBox, "information") as show:
-                    load.trigger()
+                    window.offline_shortcuts[0].click()
                     body = show.call_args.args[2]
                     self.assertIn("Warning: 1", body)
                     self.assertNotIn("private", body)
@@ -51,7 +64,7 @@ class TestOfflinePreviewMenu(unittest.TestCase):
             self.assertEqual(json.loads(text)["explicit_levels"]["warning"], 1)
             self.assertNotIn("private", text)
             with patch.object(preview.QMessageBox, "information") as show:
-                audit_menu.actions()[0].trigger()
+                window.offline_shortcuts[1].click()
                 history = show.call_args.args[2]
                 self.assertIn("SARIF summary imported", history)
                 self.assertIn("Redacted SARIF summary exported", history)

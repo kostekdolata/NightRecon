@@ -47,3 +47,6 @@ red-night-appliance = "red_night_app.appliance:main"
 
 [tool.setuptools.packages.find]
 include = ["red_night_app*"]
+
+[tool.setuptools.package-data]
+red_night_app = ["artwork/*.png"]

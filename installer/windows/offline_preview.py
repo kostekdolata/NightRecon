@@ -81,10 +81,22 @@ def _bind_preview_menu(window) -> None:
     export = file_menu.addAction("Export last SARIF &summary…", save)
     export.setEnabled(False)
     audit_menu = window.menuBar().addMenu("&Audit")
-    audit_menu.addAction("View session &history", lambda: QMessageBox.information(
-        window, "Local session history (not saved)",
-        "\n".join(history) or "No imports or exports in this session.",
-    ))
+    def show_audit() -> None:
+        QMessageBox.information(
+            window, "Local session history (not saved)",
+            "\n".join(history) or "No imports or exports in this session.",
+        )
+
+    audit_menu.addAction("View session &history", show_audit)
+    for button, label, action in zip(window.offline_shortcuts, (
+        "↥  Open SARIF", "◉  Session History",
+    ), (load, show_audit)):
+        button.setText(label)
+        button.setToolTip(label[3:])
+        button.setMinimumHeight(56)
+        button.setEnabled(True)
+        button.clicked.connect(action)
+
 
 
 def main() -> int:
@@ -103,7 +115,7 @@ def main() -> int:
     if not smoke:
         return app.exec()
     app.processEvents()
-    if not window.isVisible() or window.host_refresh.isEnabled():
+    if not window.isVisible() or window.host_refresh.isEnabled() or window.windowIcon().isNull():
         raise RuntimeError("Offline preview did not launch in the expected state")
     for name, view, expected in (
         ("quickFindings", "Findings", "Reviewed finding records: 1"),

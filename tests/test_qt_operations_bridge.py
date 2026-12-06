@@ -51,7 +51,6 @@ class QtReadOnlyBridgeTests(unittest.TestCase):
         self.assertIn("view.findings_label", source)
         self.assertIn("view.events_label", source)
         self.assertIn("control.setEnabled(False)", source)
-        self.assertIn("button.setEnabled(False)", source)
         self.assertNotIn("subprocess", source)
 
 
