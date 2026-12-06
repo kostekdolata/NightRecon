@@ -7,7 +7,7 @@ import unittest
 from unittest.mock import patch
 
 try:
-    from PySide6.QtWidgets import QApplication, QFrame, QLineEdit, QScrollArea
+    from PySide6.QtWidgets import QApplication, QFrame, QLineEdit, QProgressBar, QPushButton, QScrollArea
 except ImportError:
     QApplication = None
 
@@ -53,11 +53,11 @@ class TestOfflinePreviewMenu(unittest.TestCase):
         self.assertLess(hero.right(), status.left())
         self.assertGreater(hero.width() / (hero.width() + status.width()), .61)
         self.assertLess(hero.width() / (hero.width() + status.width()), .69)
-        metrics = [cards[name] for name in ("Discovered Assets", "Open Ports",
-                                           "Recorded Findings", "Recorded Events")]
+        metrics = [cards[name] for name in ("SARIF Runs", "Recorded Results",
+                                           "Reported Errors", "Recent Session Events")]
         self.assertEqual(len({card.top() for card in metrics}), 1)
         self.assertEqual([card.x() for card in metrics], sorted(card.x() for card in metrics))
-        panels = [cards[name] for name in ("Assessment Telemetry", "Recent Activity", "Quick Tools")]
+        panels = [cards[name] for name in ("Imported Result Levels", "Recent Activity", "Quick Tools")]
         self.assertEqual(len({panel.top() for panel in panels}), 1)
         self.assertGreater(panels[0].top(), metrics[0].bottom())
         self.assertLessEqual(panels[-1].bottom(), window.height())
@@ -73,7 +73,7 @@ class TestOfflinePreviewMenu(unittest.TestCase):
         self.addCleanup(window.close)
         preview._bind_preview_menu(window)
         file_menu, audit_menu = (action.menu() for action in window.menuBar().actions())
-        load, save = file_menu.actions()
+        load, save, clear = file_menu.actions()
         self.assertFalse(save.isEnabled())
         self.assertFalse(window.windowIcon().isNull())
         self.assertFalse(window.findChild(QFrame, "hero").art.isNull())
@@ -88,13 +88,21 @@ class TestOfflinePreviewMenu(unittest.TestCase):
                     "results": [{"level": "warning", "message": {"text": "private body"}}],
                 }],
             }), encoding="utf-8")
+            original = report.read_bytes()
             with patch.object(preview.QFileDialog, "getOpenFileName", return_value=(str(report), "")):
-                with patch.object(preview.QMessageBox, "information") as show:
-                    window.offline_shortcuts[0].click()
-                    body = show.call_args.args[2]
-                    self.assertIn("Warning: 1", body)
-                    self.assertNotIn("private", body)
+                window.offline_shortcuts[0].click()
+            self.assertIn("SARIF summary imported", window.activity.toPlainText())
+            self.assertEqual({bar.accessibleName(): bar.value() for bar in window.findChildren(QProgressBar)},
+                             {"Error": 0, "Warning": 1, "Note": 0, "None": 0, "Not stated": 0})
+            window.findChild(QPushButton, "quickFindings").click()
+            self.assertIn("Warning: 1", window.activity.toPlainText())
+            self.assertNotIn("private", window.activity.toPlainText())
             self.assertTrue(save.isEnabled())
+            with patch.object(preview.QFileDialog, "getSaveFileName", return_value=(str(report), "")):
+                with patch.object(preview.QMessageBox, "warning") as warn:
+                    save.trigger()
+                    self.assertIn("cannot replace", warn.call_args.args[2])
+            self.assertEqual(report.read_bytes(), original)
             with patch.object(preview.QFileDialog, "getSaveFileName", return_value=(str(export), "")):
                 save.trigger()
             text = export.read_text(encoding="utf-8")
@@ -106,3 +114,15 @@ class TestOfflinePreviewMenu(unittest.TestCase):
                 self.assertIn("SARIF summary imported", history)
                 self.assertIn("Redacted SARIF summary exported", history)
                 self.assertNotIn("private", history)
+            rejected = Path(path) / "invalid.sarif"
+            rejected.write_text("not a SARIF report", encoding="utf-8")
+            with patch.object(preview.QFileDialog, "getOpenFileName", return_value=(str(rejected), "")):
+                with patch.object(preview.QMessageBox, "warning"):
+                    load.trigger()
+            self.assertTrue(save.isEnabled())
+            self.assertIn("Warning: 1", window.activity.toPlainText())
+            clear.trigger()
+            self.assertFalse(save.isEnabled())
+            self.assertFalse(clear.isEnabled())
+            self.assertNotIn("Warning: 1", window.activity.toPlainText())
+            self.assertTrue(window.findChild(QFrame, "offlineLevelChart").isHidden())

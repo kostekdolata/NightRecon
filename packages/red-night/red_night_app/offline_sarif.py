@@ -13,20 +13,26 @@ class SarifSummary:
     runs: int
     counts: tuple[int, ...]
 
+    @property
+    def results(self) -> int:
+        return sum(self.counts)
+
+    def level_rows(self) -> tuple[tuple[str, int], ...]:
+        return tuple(zip(("Error", "Warning", "Note", "None", "Not stated"), self.counts))
+
     def to_json(self) -> str:
         document = {
             "schema": "rednight.offline-sarif-summary.v1",
             "runs": self.runs,
-            "recorded_results": sum(self.counts),
+            "recorded_results": self.results,
             "explicit_levels": dict(zip(_LEVELS[:-1], self.counts[:-1])),
             "level_not_stated": self.counts[-1],
         }
         return json.dumps(document, indent=2, sort_keys=True) + "\n"
 
     def describe(self) -> str:
-        labels = ("Error", "Warning", "Note", "None", "Not stated")
-        lines = [f"Runs: {self.runs}", f"Recorded results: {sum(self.counts)}", ""]
-        lines.extend(f"{label}: {count}" for label, count in zip(labels, self.counts))
+        lines = [f"Runs: {self.runs}", f"Recorded results: {self.results}", ""]
+        lines.extend(f"{label}: {count}" for label, count in self.level_rows())
         lines.extend(("", "Counts reflect what the file states. Missing levels are not inferred.",
                       "Source code, paths and finding details are not displayed."))
         return "\n".join(lines)

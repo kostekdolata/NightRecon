@@ -67,6 +67,8 @@ QScrollBar::add-page, QScrollBar::sub-page { background: transparent; }
 QTextEdit { background: #0D0F12; color: #D9E2EE; border: 1px solid #1C1F25;
     border-radius: 9px; font-family: Consolas, monospace; font-size: 12px; }
 QSplitter::handle { background: #1C1F25; }
+QProgressBar#offlineLevel { border: none; border-radius: 3px; background: #1D2027; }
+QProgressBar#offlineLevel::chunk { border-radius: 3px; background: #EC3050; }
 """
 
 
@@ -81,7 +83,7 @@ def build_window(operations_snapshot=None, *, enable_host_inventory=True):
     from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QLinearGradient, QPixmap, QPainterPath
     from PySide6.QtWidgets import (
         QBoxLayout, QButtonGroup, QCompleter, QFrame, QHBoxLayout, QLabel, QMainWindow, QPushButton,
-        QScrollArea, QSplitter, QTextEdit, QVBoxLayout, QWidget, QGridLayout, QLineEdit, QSizePolicy,
+        QProgressBar, QScrollArea, QSplitter, QTextEdit, QVBoxLayout, QWidget, QGridLayout, QLineEdit, QSizePolicy,
     )
 
     artwork = Path(__file__).with_name("artwork")
@@ -327,6 +329,7 @@ def build_window(operations_snapshot=None, *, enable_host_inventory=True):
 
             summary = QGridLayout()
             metric_cards = []
+            self._metrics = []
             summary.setHorizontalSpacing(13)
             summary.setVerticalSpacing(13)
             for col, (value, title, symbol) in enumerate((
@@ -367,6 +370,7 @@ def build_window(operations_snapshot=None, *, enable_host_inventory=True):
                     "stop:0 #FA304C,stop:0.55 #A21B35,stop:1 transparent);")
                 card_layout.addWidget(accent_line)
                 metric_cards.append(card)
+                self._metrics.append((card, caption, metric))
                 summary.addWidget(card, 0, col)
                 summary.setColumnStretch(col, 1)
             layout.addLayout(summary)
@@ -382,9 +386,9 @@ def build_window(operations_snapshot=None, *, enable_host_inventory=True):
                 caption = QLabel(title)
                 caption.setObjectName("sectionTitle")
                 inner.addWidget(caption)
-                return panel, inner
+                return panel, inner, caption
 
-            telemetry, telemetry_layout = make_panel("Assessment Telemetry")
+            telemetry, telemetry_layout, self._telemetry_title = make_panel("Assessment Telemetry")
             class EmptyTelemetry(QFrame):
                 def paintEvent(self, event):
                     super().paintEvent(event)
@@ -409,10 +413,39 @@ def build_window(operations_snapshot=None, *, enable_host_inventory=True):
             message.setWordWrap(True)
             message.setStyleSheet("color: #A5ADB9; background: #0E1013; padding: 8px;")
             empty.addWidget(message, 0, Qt.AlignCenter)
+            self._telemetry = telemetry
+            self._empty_chart = visual
+            self._chart_message = message
             telemetry_layout.addWidget(visual, 1)
+            self._level_chart = QFrame()
+            self._level_chart.setObjectName("offlineLevelChart")
+            level_layout = QGridLayout(self._level_chart)
+            level_layout.setHorizontalSpacing(8)
+            level_layout.setVerticalSpacing(8)
+            level_layout.setContentsMargins(4, 3, 4, 3)
+            self._level_rows = []
+            for row, level in enumerate(("Error", "Warning", "Note", "None", "Not stated")):
+                label = QLabel(level)
+                bar = QProgressBar()
+                bar.setObjectName("offlineLevel")
+                bar.setAccessibleName(level)
+                bar.setTextVisible(False)
+                bar.setFixedHeight(7)
+                count = QLabel()
+                count.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+                level_layout.addWidget(label, row, 0)
+                level_layout.addWidget(bar, row, 1)
+                level_layout.addWidget(count, row, 2)
+                self._level_rows.append((bar, count))
+            level_layout.setColumnStretch(1, 1)
+            self._level_chart.hide()
+            telemetry_layout.addWidget(self._level_chart, 1)
+            self._has_offline_dashboard = False
+            self._offline_summary = None
+            self._offline_events = ()
             lower.addWidget(telemetry)
 
-            activity, activity_layout = make_panel("Recent Activity")
+            activity, activity_layout, self._activity_title = make_panel("Recent Activity")
             self.activity = QTextEdit()
             self.activity.setObjectName("activity")
             self.activity.setReadOnly(True)
@@ -422,7 +455,7 @@ def build_window(operations_snapshot=None, *, enable_host_inventory=True):
             lower.addWidget(activity)
 
             self.read_only_icon = lambda name: line_icon(name, "#FF304D")
-            tools, tools_layout = make_panel("Quick Tools")
+            tools, tools_layout, _tools_title = make_panel("Quick Tools")
             quick_grid = QGridLayout()
             quick_grid.setSpacing(8)
             tools_layout.addLayout(quick_grid)
@@ -552,9 +585,46 @@ def build_window(operations_snapshot=None, *, enable_host_inventory=True):
                     "Local preflight unavailable. No scan performed."
                 )
 
+        def update_offline_dashboard(self, summary, events):
+            """Accept only the redacted report summary and app-generated audit lines."""
+            self._has_offline_dashboard = True
+            self._offline_summary = summary
+            self._offline_events = tuple(events)
+            values = ("—", "—", "—") if summary is None else (
+                str(summary.runs), str(summary.results), str(summary.counts[0]))
+            for (card, caption, metric), label, value in zip(self._metrics, (
+                "SARIF Runs", "Recorded Results", "Reported Errors", "Recent Session Events",
+            ), (*values, str(len(self._offline_events)))):
+                card.setAccessibleName(label)
+                caption.setText(label)
+                metric.setText(value)
+            self._telemetry.setAccessibleName("Imported Result Levels")
+            self._telemetry_title.setText("Imported Result Levels")
+            self._chart_message.setText("Open a SARIF report to see its result levels")
+            self._empty_chart.setVisible(summary is None)
+            self._level_chart.setVisible(summary is not None)
+            if summary is not None:
+                maximum = max(1, summary.results)
+                for (bar, count), (label, value) in zip(self._level_rows, summary.level_rows()):
+                    bar.setRange(0, maximum)
+                    bar.setValue(value)
+                    bar.setAccessibleDescription(f"{label}: {value}")
+                    count.setText(str(value))
+            self._navigate(self.navigation.checkedId())
+
         def _navigate(self, index):
             self.navigation.button(index).setChecked(True)
             self._workspace_label.setText(NAVIGATION[index])
+            if self._has_offline_dashboard and index in (0, 6):
+                self._activity_title.setText("Recent Activity" if index == 0 else "Session History")
+                self.activity.setPlainText("\n".join(reversed(self._offline_events))
+                                           or "No imports or exports in this session.")
+                return
+            self._activity_title.setText(NAVIGATION[index])
+            if self._offline_summary is not None and index in (4, 5):
+                title = "IMPORTED RESULTS" if index == 4 else "READ-ONLY REPORT PREVIEW"
+                self.activity.setPlainText(f"{title}\n\n{self._offline_summary.describe()}")
+                return
             self.activity.setPlainText(workspace_summary(index, view, warnings=snapshot_warnings))
 
     return RedNightWindow()

@@ -11,36 +11,49 @@ from PySide6.QtWidgets import QApplication, QFileDialog, QMessageBox, QPushButto
 
 from red_night_app.offline_sarif import SarifSummary, summarize_sarif
 
-from red_night_app.operations_read_model import OperationsSnapshot
 from red_night_app.qt_operations_shell import NAVIGATION, build_window
 
 
-def _open_sarif(window, record) -> SarifSummary | None:
-    selected, _ = QFileDialog.getOpenFileName(
+def _choose_report(window) -> str:
+    return QFileDialog.getOpenFileName(
         window, "Open a local SARIF report", "", "SARIF reports (*.sarif *.sarif.json);;JSON (*.json)"
-    )
+    )[0]
+
+
+def _open_sarif(window, record, selected: str) -> tuple[SarifSummary, Path] | None:
     if not selected:
         return
     try:
-        summary = summarize_sarif(Path(selected))
-    except OSError:
+        path = Path(selected).resolve(strict=True)
+        summary = summarize_sarif(path)
+    except (OSError, RuntimeError):
         record("SARIF import failed: file not readable")
         QMessageBox.warning(window, "Unable to read report", "The selected file could not be read.")
     except ValueError as exc:
         record("SARIF import rejected: unsupported report")
         QMessageBox.warning(window, "Unsupported report", str(exc))
     else:
-        record("SARIF summary imported")
-        QMessageBox.information(window, "Read-only SARIF summary", summary.describe())
-        return summary
+        return summary, path
     return None
 
 
-def _export_sarif(window, summary: SarifSummary, record) -> None:
+def _export_sarif(window, summary: SarifSummary, source: Path, record) -> None:
     selected, _ = QFileDialog.getSaveFileName(
         window, "Save redacted SARIF summary", "sarif-summary.json", "JSON (*.json)"
     )
     if not selected:
+        return
+    destination = Path(selected)
+    try:
+        same_input = destination.resolve() == source or (
+            destination.exists() and source.exists() and destination.samefile(source))
+    except (OSError, RuntimeError):
+        record("SARIF summary export failed: path unavailable")
+        QMessageBox.warning(window, "Unable to save summary", "The selected path could not be checked.")
+        return
+    if same_input:
+        record("SARIF summary export blocked: destination is the source report")
+        QMessageBox.warning(window, "Choose a different file", "Export cannot replace the imported SARIF report.")
         return
     output = QSaveFile(selected)
     payload = summary.to_json().encode("utf-8")
@@ -58,28 +71,46 @@ def _export_sarif(window, summary: SarifSummary, record) -> None:
     window.statusBar().showMessage("Redacted summary saved.", 5000)
 
 
-def _bind_preview_menu(window) -> None:
+def _bind_preview_menu(window, choose_report=_choose_report) -> None:
     history: deque[str] = deque(maxlen=25)
-    summary: SarifSummary | None = None
+    latest: tuple[SarifSummary, Path] | None = None
+
+    def refresh() -> None:
+        window.update_offline_dashboard(latest[0] if latest else None, history)
 
     def record(event: str) -> None:
         history.append(f"{datetime.now(timezone.utc):%Y-%m-%d %H:%M:%SZ}  {event}")
+        refresh()
 
     def load() -> None:
-        nonlocal summary
-        loaded = _open_sarif(window, record)
+        nonlocal latest
+        loaded = _open_sarif(window, record, choose_report(window))
         if loaded is not None:
-            summary = loaded
+            latest = loaded
             export.setEnabled(True)
+            clear.setEnabled(True)
+            window.navigation.button(NAVIGATION.index("Operations")).click()
+            record("SARIF summary imported")
+            window.statusBar().showMessage("SARIF report loaded. Dashboard updated.", 5000)
 
     def save() -> None:
-        if summary is not None:
-            _export_sarif(window, summary, record)
+        if latest is not None:
+            _export_sarif(window, *latest, record)
+
+    def clear_latest() -> None:
+        nonlocal latest
+        latest = None
+        export.setEnabled(False)
+        clear.setEnabled(False)
+        record("Imported SARIF summary cleared")
 
     file_menu = window.menuBar().addMenu("&File")
     file_menu.addAction("Open &SARIF report…", load)
     export = file_menu.addAction("Export last SARIF &summary…", save)
     export.setEnabled(False)
+    clear = file_menu.addAction("&Clear imported summary", clear_latest)
+    clear.setEnabled(False)
+    refresh()
     audit_menu = window.menuBar().addMenu("&Audit")
     def show_audit() -> None:
         QMessageBox.information(
@@ -105,21 +136,26 @@ def _bind_preview_menu(window) -> None:
 def main() -> int:
     smoke = os.environ.get("REDNIGHT_OFFLINE_PREVIEW_SMOKE") == "1"
     app = QApplication(sys.argv[:1])
-    snapshot = None
-    if smoke:
-        snapshot = OperationsSnapshot(
-            "synthetic-private-id", "EXPIRED", None, ("private audit event",),
-            ("private finding body",), ("private limitation",),
-        )
-    window = build_window(operations_snapshot=snapshot, enable_host_inventory=False)
+    window = build_window(enable_host_inventory=False)
     window.setWindowTitle("Red Night Offline Preview")
-    _bind_preview_menu(window)
-    window.show()
     if not smoke:
+        _bind_preview_menu(window)
+        window.show()
         return app.exec()
-    app.processEvents()
-    if not window.isVisible() or window.host_refresh.isEnabled() or window.windowIcon().isNull():
-        raise RuntimeError("Offline preview did not launch in the expected state")
+    from tempfile import TemporaryDirectory
+    with TemporaryDirectory() as directory:
+        fixture = Path(directory) / "offline-smoke.sarif"
+        fixture.write_text(json.dumps({"version": "2.1.0", "runs": [
+            {"results": [{"level": "warning", "message": {"text": "private fixture body"}}, {}]}
+        ]}), encoding="utf-8")
+        _bind_preview_menu(window, choose_report=lambda _window: str(fixture))
+        window.show()
+        app.processEvents()
+        if not window.isVisible() or window.host_refresh.isEnabled() or window.windowIcon().isNull():
+            raise RuntimeError("Offline preview did not launch in the expected state")
+        window.offline_shortcuts[0].click()
+    if "SARIF summary imported" not in window.activity.toPlainText():
+        raise RuntimeError("Installed dashboard did not record the synthetic import")
     visual_snapshot = os.environ.get("REDNIGHT_OFFLINE_PREVIEW_SNAPSHOT")
     if visual_snapshot:
         window.resize(1440, 900)
@@ -131,7 +167,7 @@ def main() -> int:
         if not window.grab().save(visual_snapshot, "PNG"):
             raise RuntimeError("Could not capture the installed dashboard")
     for name, view, expected in (
-        ("quickFindings", "Findings", "Reviewed finding records: 1"),
+        ("quickFindings", "Findings", "Recorded results: 2"),
         ("quickReport", "Reporting", "READ-ONLY REPORT PREVIEW"),
     ):
         button = window.findChild(QPushButton, name)
