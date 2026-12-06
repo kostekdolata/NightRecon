@@ -1,7 +1,7 @@
 name: Red Night Qt Windows Smoke Test
 
 # Keep the initial rollout on the dedicated UI branch. The job does not
-# install the Red engine, launch an installer, run discovery, or use secrets.
+# install the Red engine, run discovery, or use secrets.
 on:
   push:
     branches:
@@ -45,3 +45,12 @@ jobs:
           tests.test_qt_workspace_views
           tests.test_qt_readonly_report
           tests.test_qt_operations_bridge
+
+      - name: Freeze the offline preview and verify the Windows installer
+        env:
+          PYTHONPATH: ""
+        shell: pwsh
+        run: |
+          python -m pip install pyinstaller
+          if ($LASTEXITCODE -ne 0) { throw "Could not install PyInstaller." }
+          ./installer/windows/test-offline-preview.ps1

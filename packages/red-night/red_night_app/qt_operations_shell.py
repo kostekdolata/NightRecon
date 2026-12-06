@@ -49,7 +49,7 @@ QSplitter::handle { background: #2B303A; }
 """
 
 
-def build_window(operations_snapshot=None):
+def build_window(operations_snapshot=None, *, enable_host_inventory=True):
     from .qt_operations_bridge import present_operations
     from .qt_workspace_views import workspace_summary
     view = present_operations(operations_snapshot)
@@ -303,12 +303,16 @@ def build_window(operations_snapshot=None):
             self.host_refresh = QPushButton("Refresh inventory")
             self.host_refresh.setToolTip("Read local host facts only; no scan is started")
             self.host_refresh.clicked.connect(self._start_host_preflight)
+            self.host_refresh.setEnabled(enable_host_inventory)
             host_header.addWidget(self.host_refresh)
             host_layout.addLayout(host_header)
             self.host_details = QTextEdit()
             self.host_details.setReadOnly(True)
             self.host_details.setMinimumHeight(180)
-            self.host_details.setPlainText("Local inventory has not started.")
+            self.host_details.setPlainText(
+                "Local inventory has not started." if enable_host_inventory
+                else "Local inventory is unavailable in the offline preview."
+            )
             host_layout.addWidget(self.host_details)
             layout.addWidget(host_card)
 
@@ -328,7 +332,8 @@ def build_window(operations_snapshot=None):
             self._host_poll = QTimer(self)
             self._host_poll.setInterval(150)
             self._host_poll.timeout.connect(self._poll_host_preflight)
-            QTimer.singleShot(0, self._start_host_preflight)
+            if enable_host_inventory:
+                QTimer.singleShot(0, self._start_host_preflight)
 
         def _start_host_preflight(self):
             if self._host_busy:
