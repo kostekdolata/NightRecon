@@ -56,3 +56,11 @@ jobs:
           python -m pip install pyinstaller
           if ($LASTEXITCODE -ne 0) { throw "Could not install PyInstaller." }
           ./installer/windows/test-offline-preview.ps1
+
+      - name: Store the installed dashboard screenshot
+        uses: actions/upload-artifact@v6
+        with:
+          name: Red-Night-Windows-Visual-Check
+          path: artifacts/offline-preview/RedNightOfflinePreview-Dashboard.png
+          if-no-files-found: error
+          retention-days: 7

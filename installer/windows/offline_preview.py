@@ -6,7 +6,7 @@ import os
 from pathlib import Path
 import sys
 
-from PySide6.QtCore import QIODevice, QSaveFile
+from PySide6.QtCore import QIODevice, QSaveFile, QSize
 from PySide6.QtWidgets import QApplication, QFileDialog, QMessageBox, QPushButton
 
 from red_night_app.offline_sarif import SarifSummary, summarize_sarif
@@ -88,11 +88,14 @@ def _bind_preview_menu(window) -> None:
         )
 
     audit_menu.addAction("View session &history", show_audit)
-    for button, label, action in zip(window.offline_shortcuts, (
-        "↥  Open SARIF", "◉  Session History",
-    ), (load, show_audit)):
+    for button, label, icon, action in zip(window.offline_shortcuts, (
+        "Open SARIF", "Session History",
+    ), ("import", "audit"), (load, show_audit)):
         button.setText(label)
-        button.setToolTip(label[3:])
+        button.setToolTip(label)
+        button.setProperty("quickTile", True)
+        button.setIcon(window.read_only_icon(icon))
+        button.setIconSize(QSize(24, 24))
         button.setMinimumHeight(56)
         button.setEnabled(True)
         button.clicked.connect(action)
@@ -117,6 +120,12 @@ def main() -> int:
     app.processEvents()
     if not window.isVisible() or window.host_refresh.isEnabled() or window.windowIcon().isNull():
         raise RuntimeError("Offline preview did not launch in the expected state")
+    visual_snapshot = os.environ.get("REDNIGHT_OFFLINE_PREVIEW_SNAPSHOT")
+    if visual_snapshot:
+        window.resize(1440, 900)
+        app.processEvents()
+        if not window.grab().save(visual_snapshot, "PNG"):
+            raise RuntimeError("Could not capture the installed dashboard")
     for name, view, expected in (
         ("quickFindings", "Findings", "Reviewed finding records: 1"),
         ("quickReport", "Reporting", "READ-ONLY REPORT PREVIEW"),

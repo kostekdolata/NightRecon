@@ -7,7 +7,7 @@ import unittest
 from unittest.mock import patch
 
 try:
-    from PySide6.QtWidgets import QApplication, QFrame, QScrollArea
+    from PySide6.QtWidgets import QApplication, QFrame, QLineEdit, QScrollArea
 except ImportError:
     QApplication = None
 
@@ -28,6 +28,38 @@ class TestOfflinePreviewMenu(unittest.TestCase):
         window.show()
         self.app.processEvents()
         self.assertEqual(window.findChild(QScrollArea).horizontalScrollBar().maximum(), 0)
+
+    def test_wide_dashboard_matches_reference_panel_order(self):
+        from installer.windows import offline_preview as preview
+        window = preview.build_window(enable_host_inventory=False)
+        self.addCleanup(window.close)
+        preview._bind_preview_menu(window)
+        window.resize(1440, 900)
+        window.show()
+        self.app.processEvents()
+        from PySide6.QtCore import QPoint
+        def bounds(frame):
+            return frame.rect().translated(frame.mapTo(window, QPoint()))
+        cards = {frame.accessibleName(): bounds(frame) for frame in window.findChildren(QFrame)
+                 if frame.accessibleName()}
+        hero = bounds(window.findChild(QFrame, "hero"))
+        status = cards["Session Status"]
+        self.assertEqual(hero.y(), status.y())
+        self.assertLess(hero.right(), status.left())
+        self.assertGreater(hero.width() / (hero.width() + status.width()), .61)
+        self.assertLess(hero.width() / (hero.width() + status.width()), .69)
+        metrics = [cards[name] for name in ("Discovered Assets", "Open Ports",
+                                           "Recorded Findings", "Recorded Events")]
+        self.assertEqual(len({card.top() for card in metrics}), 1)
+        self.assertEqual([card.x() for card in metrics], sorted(card.x() for card in metrics))
+        panels = [cards[name] for name in ("Assessment Telemetry", "Recent Activity", "Quick Tools")]
+        self.assertEqual(len({panel.top() for panel in panels}), 1)
+        self.assertGreater(panels[0].top(), metrics[0].bottom())
+        self.assertLessEqual(panels[-1].bottom(), window.height())
+        search = window.findChild(QLineEdit)
+        search.setText("Reporting")
+        search.returnPressed.emit()
+        self.assertIn("READ-ONLY REPORT PREVIEW", window.activity.toPlainText())
 
     def test_import_export_and_history_never_expose_source_content(self):
         from installer.windows import offline_preview as preview

@@ -37,7 +37,10 @@ QLabel#metricValue { font-size: 29px; font-weight: 750; color: #F3F5F9; }
 QLabel#metricCaption { font-size: 12px; color: #A5ADB9; }
 QLabel#sectionTitle { font-size: 15px; font-weight: 700; }
 QLineEdit { padding: 10px 14px; border: 1px solid #242A34; border-radius: 12px; background: #111317; color: #E5E9F0; }
-QFrame#topbar { background: #090B10; }
+QFrame#topbar { background: #090A0D; border-bottom: 1px solid #171A20; }
+QLabel#workspaceCaption { font-size: 10px; color: #A5ADB9; letter-spacing: 1px; }
+QPushButton[quickTile="true"] { background: #121317; padding: 10px; }
+QPushButton[quickTile="true"]:hover { background: #201016; border: 1px solid #8A1426; }
 QFrame#card { background: #0E1013; border: 1px solid #1C1F25; border-radius: 14px; }
 QFrame#hero { background: #100A10; border: 1px solid #2D1A24; border-radius: 12px; }
 QPushButton#navigation { background: transparent; border: 1px solid transparent; padding: 9px 10px; }
@@ -45,8 +48,7 @@ QPushButton#navigation:hover { background: #131519; }
 QPushButton#navigation:checked { color: #FF4A65; background: #151519;
     border-left: 2px solid #FF304D; }
 QLabel#statusValue { font-size: 24px; font-weight: 650; }
-QLabel#metricGlyph { color: #FF4A65; background: #281119; border-radius: 10px;
-    font-size: 22px; font-weight: 700; }
+QLabel#metricGlyph { background: #291017; border-radius: 13px; }
 QTextEdit#activity { border: 0; background: transparent; font-family: "Segoe UI"; font-size: 13px; }
 QMenuBar, QMenu, QStatusBar { background: #090B10; color: #DCE0E8; }
 QMenuBar::item:selected, QMenu::item:selected { background: #281119; }
@@ -74,11 +76,12 @@ def build_window(operations_snapshot=None, *, enable_host_inventory=True):
     view = present_operations(operations_snapshot)
     snapshot_warnings = operations_snapshot.warnings if operations_snapshot is not None else ()
 
-    from PySide6.QtCore import Qt, QRectF, QTimer
+    from PySide6.QtCore import QByteArray, QSize, Qt, QRectF, QTimer
+    from PySide6.QtSvg import QSvgRenderer
     from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QLinearGradient, QPixmap, QPainterPath
     from PySide6.QtWidgets import (
-        QBoxLayout, QButtonGroup, QFrame, QHBoxLayout, QLabel, QMainWindow, QPushButton,
-        QScrollArea, QSplitter, QTextEdit, QVBoxLayout, QWidget, QGridLayout, QLineEdit,
+        QBoxLayout, QButtonGroup, QCompleter, QFrame, QHBoxLayout, QLabel, QMainWindow, QPushButton,
+        QScrollArea, QSplitter, QTextEdit, QVBoxLayout, QWidget, QGridLayout, QLineEdit, QSizePolicy,
     )
 
     artwork = Path(__file__).with_name("artwork")
@@ -90,6 +93,7 @@ def build_window(operations_snapshot=None, *, enable_host_inventory=True):
             super().__init__()
             self.setObjectName("hero")
             self.setMinimumHeight(216)
+            self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
             self.art = QPixmap(str(artwork / "red-night-moon.png"))
 
         def paintEvent(self, event):
@@ -108,10 +112,42 @@ def build_window(operations_snapshot=None, *, enable_host_inventory=True):
                 painter.drawPixmap(art_rect, self.art, QRectF(self.art.rect()))
                 shade = QLinearGradient(art_rect.left(), 0, art_rect.right(), 0)
                 shade.setColorAt(0, QColor("#100A10"))
-                shade.setColorAt(.32, QColor(16, 10, 16, 60))
+                shade.setColorAt(.34, QColor(16, 10, 16, 50))
                 shade.setColorAt(.53, QColor(16, 10, 16, 0))
                 painter.fillRect(art_rect, shade)
             painter.end()
+
+    line_icons = {
+        "home": "M3 11l9-8 9 8M5 10v10h14V10M9 20v-6h6v6",
+        "assets": "M4 4h16v6H4zM4 14h16v6H4zM8 7h.1M8 17h.1M12 7h5M12 17h5",
+        "terminal": "M3 5h18v14H3zM7 9l3 3-3 3m6 0h4",
+        "lab": "M9 3h6M10 3v6l-5 9a2 2 0 0 0 2 3h10a2 2 0 0 0 2-3l-5-9V3M8 14h8",
+        "shield": "M12 2l8 4v6c0 4-4 8-8 10-4-2-8-6-8-10V6zM9 12l2 2 4-4",
+        "report": "M6 3h8l4 4v14H6zM14 3v5h4M9 12h6m-6 4h6",
+        "audit": "M12 8v4l3 2M3 12a9 9 0 1 0 2.5-6M3 4v5h5",
+        "ports": "M4 4h16v12h-4v4H8v-4H4zM8 8v4m4-4v4m4-4v4",
+        "import": "M12 3v12m-5-5 5 5 5-5M5 15v6h14v-6",
+    }
+
+    def line_pixmap(name, color):
+        # Native Qt SVG rendering gives consistently shaped icons across system fonts.
+        svg = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">'
+               f'<path fill="none" stroke="{color}" stroke-width="1.65" '
+               f'stroke-linecap="round" stroke-linejoin="round" d="{line_icons[name]}"/>'
+               '</svg>')
+        pixmap = QPixmap(48, 48)
+        pixmap.fill(Qt.transparent)
+        painter = QPainter(pixmap)
+        QSvgRenderer(QByteArray(svg.encode("ascii"))).render(painter)
+        painter.end()
+        pixmap.setDevicePixelRatio(2)
+        return pixmap
+
+    def line_icon(name, color="#E0E3EA", selected="#FF304D"):
+        result = QIcon()
+        result.addPixmap(line_pixmap(name, color), QIcon.Normal, QIcon.Off)
+        result.addPixmap(line_pixmap(name, selected), QIcon.Normal, QIcon.On)
+        return result
 
     class DashboardScroll(QScrollArea):
         """Reflow the dashboard rather than squeezing desktop columns."""
@@ -136,48 +172,92 @@ def build_window(operations_snapshot=None, *, enable_host_inventory=True):
             central = QWidget()
             central.setObjectName("root")
             self.setCentralWidget(central)
-            root_layout = QHBoxLayout(central)
+            root_layout = QVBoxLayout(central)
             root_layout.setContentsMargins(0, 0, 0, 0)
             root_layout.setSpacing(0)
 
-            splitter = QSplitter(Qt.Horizontal)
-            root_layout.addWidget(splitter)
+            topbar = QFrame()
+            topbar.setObjectName("topbar")
+            topbar.setMinimumHeight(74)
+            top = QHBoxLayout(topbar)
+            top.setContentsMargins(19, 10, 21, 10)
+            top.setSpacing(12)
+            mark = QLabel()
+            mark.setObjectName("brandIcon")
+            mark.setFixedSize(46, 46)
+            if not icon.isNull():
+                mark.setPixmap(icon.scaled(46, 46, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+            top.addWidget(mark)
+            mark_text = QVBoxLayout()
+            mark_text.setSpacing(1)
+            brand = QLabel('<b style="color:#FF304D">Red</b> Night')
+            brand.setObjectName("brand")
+            brand.setStyleSheet("font-size: 28px; font-weight: 400;")
+            mark_text.addWidget(brand)
+            heading = QLabel("Assessment Operations")
+            heading.setObjectName("workspaceCaption")
+            mark_text.addWidget(heading)
+            top.addLayout(mark_text)
+            top.addStretch()
+            search = QLineEdit()
+            search.setPlaceholderText("Find a workspace…")
+            search.setAccessibleName("Find a workspace")
+            search.setMinimumWidth(180)
+            search.setMaximumWidth(310)
+            completer = QCompleter(list(NAVIGATION), search)
+            completer.setCaseSensitivity(Qt.CaseInsensitive)
+            completer.setFilterMode(Qt.MatchContains)
+            search.setCompleter(completer)
 
+            def open_workspace():
+                needle = search.text().strip().casefold()
+                matches = [i for i, name in enumerate(NAVIGATION) if needle in name.casefold()]
+                if needle and len(matches) == 1:
+                    self._navigate(matches[0])
+                    search.clear()
+
+            search.returnPressed.connect(open_workspace)
+            completer.activated.connect(lambda _: open_workspace())
+            top.addWidget(search, 1)
+            mode = QLabel()
+            mode.setPixmap(line_pixmap("shield", "#FF304D"))
+            top.addWidget(mode)
+            badge = QLabel("Read-only")
+            badge.setStyleSheet("color: #E7E7EC; font-weight: 650;")
+            top.addWidget(badge)
+            root_layout.addWidget(topbar)
+
+            splitter = QSplitter(Qt.Horizontal)
+            root_layout.addWidget(splitter, 1)
             sidebar = QWidget()
             sidebar.setObjectName("sidebar")
             sidebar_layout = QVBoxLayout(sidebar)
-            sidebar_layout.setContentsMargins(14, 24, 14, 20)
+            sidebar_layout.setContentsMargins(12, 14, 12, 18)
             sidebar_layout.setSpacing(5)
-            wordmark = QHBoxLayout()
-            wordmark.setSpacing(8)
-            mark = QLabel()
-            mark.setObjectName("brandIcon")
-            mark.setFixedSize(38, 38)
-            if not icon.isNull():
-                mark.setPixmap(icon.scaled(38, 38, Qt.KeepAspectRatio, Qt.SmoothTransformation))
-            wordmark.addWidget(mark)
-            brand = QLabel('<span style="color:#FF304D">Red</span> Night')
-            brand.setObjectName("brand")
-            brand.setStyleSheet("font-size: 22px; font-weight: 650;")
-            wordmark.addWidget(brand)
-            wordmark.addStretch()
-            sidebar_layout.addLayout(wordmark)
-            sidebar_layout.addSpacing(15)
             self.navigation = QButtonGroup(self)
             self.navigation.setExclusive(True)
-            symbols = ("⌂", "◎", "▣", "◇", "◈", "▤", "◉")
-            for index, label in enumerate(NAVIGATION):
-                button = QPushButton(f"{symbols[index]}   " + label.replace("&", "&&"))
+            for index, (label, symbol) in enumerate(zip(NAVIGATION,
+                    ("home", "assets", "terminal", "lab", "shield", "report", "audit"))):
+                button = QPushButton(label.replace("&", "&&"))
                 button.setAccessibleName(label)
                 button.setObjectName("navigation")
+                button.setIcon(line_icon(symbol))
+                button.setIconSize(QSize(18, 18))
+                button.setMinimumHeight(37)
                 button.setCheckable(True)
                 button.setChecked(index == 0)
                 self.navigation.addButton(button, index)
                 sidebar_layout.addWidget(button)
             sidebar_layout.addStretch()
-            footer = QLabel("Red Night  /  Preview")
-            footer.setStyleSheet("color: #A5ADB9;")
-            sidebar_layout.addWidget(footer)
+            footer = QHBoxLayout()
+            mini_mark = QLabel()
+            if not icon.isNull():
+                mini_mark.setPixmap(icon.scaled(28, 28, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+            footer.addWidget(mini_mark)
+            footer_label = QLabel('<b style="color:#FF304D">Red</b> Night<br/><small>Offline preview</small>')
+            footer.addWidget(footer_label)
+            footer.addStretch()
+            sidebar_layout.addLayout(footer)
             splitter.addWidget(sidebar)
 
             scroller = DashboardScroll()
@@ -187,42 +267,21 @@ def build_window(operations_snapshot=None, *, enable_host_inventory=True):
             content = QWidget()
             content.setObjectName("content")
             layout = QVBoxLayout(content)
-            layout.setContentsMargins(18, 14, 18, 18)
+            layout.setContentsMargins(16, 14, 17, 16)
             layout.setSpacing(13)
             scroller.setWidget(content)
             splitter.addWidget(scroller)
-            splitter.setSizes([198, 1242])
+            splitter.setSizes([195, 1245])
             splitter.setChildrenCollapsible(False)
-
-            topbar = QFrame()
-            topbar.setObjectName("topbar")
-            top = QHBoxLayout(topbar)
-            top.setContentsMargins(4, 0, 4, 0)
-            heading = QLabel("Assessment Operations")
-            heading.setObjectName("heading")
-            heading.setWordWrap(True)
-            top.addWidget(heading)
-            top.addStretch()
-            search = QLineEdit()
-            search.setPlaceholderText("Search workspace... (preview)")
-            search.setReadOnly(True)
-            search.setMinimumWidth(140)
-            search.setMaximumWidth(290)
-            top.addWidget(search)
-            badge = QLabel("●  READ-ONLY MODE")
-            badge.setWordWrap(True)
-            badge.setStyleSheet("color: #FF576B; padding-left: 16px; font-weight: bold;")
-            top.addWidget(badge)
-            layout.addWidget(topbar)
 
             hero = MoonHero()
             hero_layout = QVBoxLayout(hero)
-            hero_layout.setContentsMargins(32, 28, 28, 27)
+            hero_layout.setContentsMargins(31, 30, 28, 26)
             hero_layout.setSpacing(11)
             tagline = QLabel("ASSESSMENT WORKSPACE")
             tagline.setObjectName("eyebrow")
-            hero_layout.addWidget(tagline)
             hero_layout.addStretch()
+            hero_layout.addWidget(tagline)
             hero_title = QLabel('<span style="color:#FF304D">Red</span> Night')
             hero_title.setObjectName("brand")
             hero_title.setStyleSheet(
@@ -231,17 +290,25 @@ def build_window(operations_snapshot=None, *, enable_host_inventory=True):
             hero_text = QLabel("Review evidence. Build your report.")
             hero_text.setStyleSheet("color: #CAD0DB; letter-spacing: 2px; font-size: 13px;")
             hero_layout.addWidget(hero_text)
+            hero_layout.addStretch()
             hero_row = QBoxLayout(QBoxLayout.LeftToRight)
             hero_row.setSpacing(13)
-            hero_row.addWidget(hero, 7)
+            hero_row.addWidget(hero, 65)
             status = QFrame()
             status.setObjectName("card")
+            status.setAccessibleName("Session Status")
             status.setMinimumWidth(165)
             status_layout = QVBoxLayout(status)
             status_layout.setContentsMargins(20, 20, 20, 20)
             status_title = QLabel("SESSION STATUS")
             status_title.setObjectName("eyebrow")
-            status_layout.addWidget(status_title)
+            status_top = QHBoxLayout()
+            status_top.addWidget(status_title)
+            status_top.addStretch()
+            status_icon = QLabel()
+            status_icon.setPixmap(line_pixmap("shield", "#E7E7EC"))
+            status_top.addWidget(status_icon)
+            status_layout.addLayout(status_top)
             status_value = QLabel("Read-only")
             status_value.setObjectName("statusValue")
             status_layout.addWidget(status_value)
@@ -250,27 +317,29 @@ def build_window(operations_snapshot=None, *, enable_host_inventory=True):
             detail.setWordWrap(True)
             detail.setStyleSheet("color: #A5ADB9;")
             status_layout.addWidget(detail)
-            hero_row.addWidget(status, 3)
-            layout.addLayout(hero_row)
+            hero_row.addWidget(status, 35)
+            layout.addLayout(hero_row, 3)
 
             summary = QGridLayout()
             metric_cards = []
             summary.setHorizontalSpacing(13)
             summary.setVerticalSpacing(13)
             for col, (value, title, symbol) in enumerate((
-                ("—", "DISCOVERED ASSETS", "◎"),
-                ("—", "OPEN PORTS", "⌁"),
-                (view.findings_label, "RECORDED FINDINGS", "◇"),
-                (view.events_label, "RECORDED EVENTS", "◈"),
+                ("—", "Discovered Assets", "assets"),
+                ("—", "Open Ports", "ports"),
+                (view.findings_label, "Recorded Findings", "shield"),
+                (view.events_label, "Recorded Events", "audit"),
             )):
                 card = QFrame()
                 card.setObjectName("card")
-                card.setMinimumHeight(108)
+                card.setAccessibleName(title)
+                card.setMinimumHeight(107)
                 card_layout = QVBoxLayout(card)
                 card_layout.setContentsMargins(11, 12, 11, 12)
                 row = QHBoxLayout()
                 row.setSpacing(8)
-                glyph = QLabel(symbol)
+                glyph = QLabel()
+                glyph.setPixmap(line_pixmap(symbol, "#FF334D"))
                 glyph.setObjectName("metricGlyph")
                 glyph.setFixedSize(38, 38)
                 glyph.setAlignment(Qt.AlignCenter)
@@ -287,7 +356,7 @@ def build_window(operations_snapshot=None, *, enable_host_inventory=True):
                 row.addLayout(stat, 1)
                 card_layout.addLayout(row)
                 accent_line = QFrame()
-                accent_line.setFixedHeight(2)
+                accent_line.setFixedHeight(1)
                 accent_line.setStyleSheet(
                     "background: qlineargradient(x1:0,y1:0,x2:1,y2:0,"
                     "stop:0 #FA304C,stop:0.55 #A21B35,stop:1 transparent);")
@@ -301,6 +370,7 @@ def build_window(operations_snapshot=None, *, enable_host_inventory=True):
             def make_panel(title):
                 panel = QFrame()
                 panel.setObjectName("card")
+                panel.setAccessibleName(title)
                 inner = QVBoxLayout(panel)
                 inner.setContentsMargins(18, 17, 18, 17)
                 inner.setSpacing(13)
@@ -346,6 +416,7 @@ def build_window(operations_snapshot=None, *, enable_host_inventory=True):
             activity_layout.addWidget(self.activity)
             lower.addWidget(activity)
 
+            self.read_only_icon = lambda name: line_icon(name, "#FF304D")
             tools, tools_layout = make_panel("Quick Tools")
             quick_grid = QGridLayout()
             quick_grid.setSpacing(8)
@@ -358,11 +429,14 @@ def build_window(operations_snapshot=None, *, enable_host_inventory=True):
                 quick_grid.addWidget(control, 1, column)
                 self.offline_shortcuts.append(control)
             for column, (name, label, workspace) in enumerate((
-                ("quickFindings", "◇  Review Findings", "Findings"),
-                ("quickReport", "▤  Preview Report", "Reporting"),
+                ("quickFindings", "Review Findings", "Findings"),
+                ("quickReport", "Preview Report", "Reporting"),
             )):
                 button = QPushButton(label)
                 button.setObjectName(name)
+                button.setProperty("quickTile", True)
+                button.setIcon(self.read_only_icon("shield" if workspace == "Findings" else "report"))
+                button.setIconSize(QSize(24, 24))
                 button.setToolTip("Open the read-only workspace")
                 index = NAVIGATION.index(workspace)
                 button.clicked.connect(lambda _checked=False, index=index: self._navigate(index))
@@ -372,7 +446,7 @@ def build_window(operations_snapshot=None, *, enable_host_inventory=True):
             lower.addWidget(tools)
             lower.setChildrenCollapsible(False)
             lower.setSizes([415, 350, 315])
-            layout.addWidget(lower)
+            layout.addWidget(lower, 4)
 
             host_card = QFrame()
             host_card.setObjectName("card")
@@ -405,7 +479,6 @@ def build_window(operations_snapshot=None, *, enable_host_inventory=True):
             notice.setObjectName("eyebrow")
             notice.setWordWrap(True)
             layout.addWidget(notice)
-            layout.addStretch()
 
             current_columns = None
 
@@ -419,7 +492,8 @@ def build_window(operations_snapshot=None, *, enable_host_inventory=True):
                 hero_row.setDirection(QBoxLayout.LeftToRight if desktop
                                       else QBoxLayout.TopToBottom)
                 lower.setOrientation(Qt.Horizontal if desktop else Qt.Vertical)
-                lower.setSizes([415, 350, 315] if desktop else [235, 250, 200])
+                lower.setSizes([415, 350, 280] if desktop else [235, 250, 200])
+                lower.setMinimumHeight(265 if desktop else 670)
                 search.setVisible(desktop)
                 for col in range(4):
                     summary.setColumnStretch(col, int(col < columns))

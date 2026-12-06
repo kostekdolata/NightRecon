@@ -38,6 +38,8 @@ try {
     $Link = $Shell.CreateShortcut($Shortcut)
     if ($Link.TargetPath -ne $Exe.Replace("/", "\")) { throw "Start-menu shortcut points to the wrong executable." }
     $env:REDNIGHT_OFFLINE_PREVIEW_SMOKE = "1"
+    $Snapshot = Join-Path $Build "RedNightOfflinePreview-Dashboard.png"
+    $env:REDNIGHT_OFFLINE_PREVIEW_SNAPSHOT = $Snapshot
     $Launched = Start-Process -FilePath $Shortcut -PassThru
     if ($Launched -and -not $Launched.WaitForExit(60000)) {
         $Launched.Kill()
@@ -46,10 +48,12 @@ try {
     $Deadline = [DateTime]::UtcNow.AddSeconds(15)
     while (-not (Test-Path $Marker) -and [DateTime]::UtcNow -lt $Deadline) { Start-Sleep -Milliseconds 250 }
     if (-not (Test-Path $Marker)) { throw "No smoke result from Start-menu launch." }
+    if (-not (Test-Path $Snapshot)) { throw "The installed dashboard screenshot was not captured." }
     $Result = Get-Content $Marker -Raw | ConvertFrom-Json
     if (-not $Result.findings -or -not $Result.report_preview) { throw "Offline UI check failed." }
 } finally {
     Remove-Item Env:REDNIGHT_OFFLINE_PREVIEW_SMOKE -ErrorAction SilentlyContinue
+    Remove-Item Env:REDNIGHT_OFFLINE_PREVIEW_SNAPSHOT -ErrorAction SilentlyContinue
     Remove-Item $Marker -ErrorAction SilentlyContinue
     $Uninstaller = Join-Path $App "unins000.exe"
     if (Test-Path $Uninstaller) {
