@@ -273,11 +273,20 @@ def build_window(operations_snapshot=None):
             lower.addWidget(activity)
 
             tools, tools_layout = make_panel("Quick Tools")
-            for label in ("◎  Run All", "⌁  Custom Engines",
-                          "◇  Review Findings", "▤  Generate Report"):
+            for label in ("◎  Run All", "⌁  Custom Engines"):
                 button = QPushButton(label)
                 button.setEnabled(False)
                 button.setToolTip("Not yet connected to the governed backend")
+                tools_layout.addWidget(button)
+            for name, label, workspace in (
+                ("quickFindings", "◇  Review Findings", "Findings"),
+                ("quickReport", "▤  Preview Report", "Reporting"),
+            ):
+                button = QPushButton(label)
+                button.setObjectName(name)
+                button.setToolTip("Open the read-only workspace")
+                index = NAVIGATION.index(workspace)
+                button.clicked.connect(lambda _checked=False, index=index: self._navigate(index))
                 tools_layout.addWidget(button)
             tools_layout.addStretch()
             lower.addWidget(tools)
@@ -355,6 +364,7 @@ def build_window(operations_snapshot=None):
                 )
 
         def _navigate(self, index):
+            self.navigation.button(index).setChecked(True)
             self._workspace_label.setText(NAVIGATION[index])
             self.activity.setPlainText(workspace_summary(index, view, warnings=snapshot_warnings))
 
