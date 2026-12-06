@@ -1,0 +1,6 @@
+rules:
+  - id: fixture-print-message
+    languages: [python]
+    message: Demo output statement
+    severity: WARNING
+    pattern: print("interop-demo-event")

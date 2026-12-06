@@ -11,3 +11,11 @@ This separate Windows preview runs without the Red engine. It opens local SARIF 
 Imports never write to the input file or follow links referenced by it. Exported JSON contains counts only; it is not a finding-level report and does not verify whether a finding is real.
 
 The Windows preview CI validates the dedicated installer, Start-menu launch, and uninstall on the development branch. This preview is not the full Red Night installer.
+
+## Verified interoperability
+
+The Windows tests include [tool-generated SARIF files](../tests/fixtures/offline_sarif)
+from Ruff 0.12.12 and Semgrep OSS 1.163.0. This verifies offline import and
+redacted summaries for those outputs, not integration execution or validation
+of findings. Rule defaults and missing result levels are not treated as
+explicit result levels.

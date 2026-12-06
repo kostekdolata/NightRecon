@@ -1,0 +1,4 @@
+"""Harmless sample for an offline report compatibility test."""
+import math
+
+print("interop-demo-event")

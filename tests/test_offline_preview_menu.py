@@ -66,6 +66,46 @@ class TestOfflinePreviewMenu(unittest.TestCase):
         search.returnPressed.emit()
         self.assertIn("READ-ONLY REPORT PREVIEW", window.activity.toPlainText())
 
+    def test_real_tool_reports_import_render_and_export_without_raw_evidence(self):
+        from installer.windows import offline_preview as preview
+
+        fixtures = Path(__file__).resolve().parent / "fixtures" / "offline_sarif"
+        for filename, expected in (
+            ("ruff.sarif", (1, 0, 0, 0, 0)),
+            ("semgrep.sarif", (0, 0, 0, 0, 1)),
+        ):
+            with self.subTest(tool=filename), TemporaryDirectory() as directory:
+                source = fixtures / filename
+                original = source.read_bytes()
+                export = Path(directory) / "summary.json"
+                window = preview.build_window(enable_host_inventory=False)
+                preview._bind_preview_menu(window, choose_report=lambda _: str(source))
+                try:
+                    window.offline_shortcuts[0].click()
+                    self.assertIn("SARIF summary imported", window.activity.toPlainText())
+                    actual = {bar.accessibleName(): bar.value()
+                              for bar in window.findChildren(QProgressBar)}
+                    self.assertEqual(actual, dict(zip(("Error", "Warning", "Note", "None", "Not stated"),
+                                                      expected)))
+                    window.findChild(QPushButton, "quickReport").click()
+                    self.assertIn("Recorded results: 1", window.activity.toPlainText())
+                    for sensitive in ("interop_sample.py", "interop-demo-event", "Demo output statement"):
+                        self.assertNotIn(sensitive, window.activity.toPlainText())
+                    file_menu = window.menuBar().actions()[0].menu()
+                    with patch.object(preview.QFileDialog, "getSaveFileName", return_value=(str(export), "")):
+                        file_menu.actions()[1].trigger()
+                    summary = json.loads(export.read_text(encoding="utf-8"))
+                    self.assertEqual(summary, {
+                        "schema": "rednight.offline-sarif-summary.v1",
+                        "runs": 1,
+                        "recorded_results": 1,
+                        "explicit_levels": dict(zip(("error", "warning", "note", "none"), expected[:4])),
+                        "level_not_stated": expected[-1],
+                    })
+                    self.assertEqual(source.read_bytes(), original)
+                finally:
+                    window.close()
+
     def test_import_export_and_history_never_expose_source_content(self):
         from installer.windows import offline_preview as preview
 
