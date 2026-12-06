@@ -156,6 +156,11 @@ def build_window(operations_snapshot=None, *, enable_host_inventory=True):
         def resizeEvent(self, event):
             super().resizeEvent(event)
             if self.on_width_changed is not None:
+                self._reflow_after_layout()
+                QTimer.singleShot(0, self, self._reflow_after_layout)
+
+        def _reflow_after_layout(self):
+            if self.on_width_changed is not None:
                 self.on_width_changed(self.viewport().width())
 
     class RedNightWindow(QMainWindow):
@@ -484,7 +489,7 @@ def build_window(operations_snapshot=None, *, enable_host_inventory=True):
 
             def reflow(width):
                 nonlocal current_columns
-                columns = 4 if width >= 1160 else 2 if width >= 520 else 1
+                columns = 4 if width >= 1080 else 2 if width >= 520 else 1
                 if columns == current_columns:
                     return
                 current_columns = columns

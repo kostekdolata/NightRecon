@@ -16,7 +16,7 @@ except ImportError:
 class TestOfflinePreviewMenu(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        with patch.dict(os.environ, {"QT_QPA_PLATFORM": "offscreen"}):
+        with patch.dict(os.environ, {"QT_QPA_PLATFORM": os.environ.get("QT_QPA_PLATFORM", "offscreen")}):
             cls.app = QApplication.instance() or QApplication([])
 
     def test_dashboard_fits_compact_desktop_without_horizontal_scroll(self):
@@ -26,6 +26,7 @@ class TestOfflinePreviewMenu(unittest.TestCase):
         preview._bind_preview_menu(window)
         window.resize(1024, 768)
         window.show()
+        self.app.processEvents()
         self.app.processEvents()
         self.assertEqual(window.findChild(QScrollArea).horizontalScrollBar().maximum(), 0)
 
@@ -37,6 +38,7 @@ class TestOfflinePreviewMenu(unittest.TestCase):
         window.resize(1440, 900)
         window.show()
         self.app.processEvents()
+        self.app.processEvents()
         from PySide6.QtCore import QPoint
         def bounds(frame):
             return frame.rect().translated(frame.mapTo(window, QPoint()))
@@ -44,7 +46,8 @@ class TestOfflinePreviewMenu(unittest.TestCase):
                  if frame.accessibleName()}
         hero = bounds(window.findChild(QFrame, "hero"))
         status = cards["Session Status"]
-        self.assertEqual(hero.y(), status.y())
+        viewport = window.findChild(QScrollArea).viewport().size()
+        self.assertEqual(hero.y(), status.y(), f"{window.size()=}, {viewport=}")
         self.assertLess(hero.right(), status.left())
         self.assertGreater(hero.width() / (hero.width() + status.width()), .61)
         self.assertLess(hero.width() / (hero.width() + status.width()), .69)

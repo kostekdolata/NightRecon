@@ -16,7 +16,7 @@ except ImportError:
 class TestQtQuickTools(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        with patch.dict(os.environ, {"QT_QPA_PLATFORM": "offscreen"}):
+        with patch.dict(os.environ, {"QT_QPA_PLATFORM": os.environ.get("QT_QPA_PLATFORM", "offscreen")}):
             cls.app = QApplication.instance() or QApplication([])
 
     def setUp(self):
