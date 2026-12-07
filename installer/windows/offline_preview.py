@@ -4,11 +4,16 @@ from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
+from queue import Empty, Queue
+from threading import Thread
+from time import sleep
 import sys
 
-from PySide6.QtCore import QIODevice, QSaveFile, QSize
-from PySide6.QtWidgets import QApplication, QFileDialog, QMessageBox, QPushButton, QScrollArea
+from PySide6.QtCore import QElapsedTimer, QEventLoop, QIODevice, QSaveFile, QSize, Qt, QTimer
+from PySide6.QtGui import QAction
+from PySide6.QtWidgets import QApplication, QDialog, QFileDialog, QInputDialog, QMessageBox, QPlainTextEdit, QPushButton, QScrollArea, QVBoxLayout
 
+from red_night_app.local_checks import check_loopback_http, loopback_endpoint, windows_inventory
 from red_night_app.offline_sarif import SarifSummary, summarize_sarif
 
 from red_night_app.qt_operations_shell import NAVIGATION, build_window
@@ -71,6 +76,76 @@ def _export_sarif(window, summary: SarifSummary, source: Path, record) -> None:
     window.statusBar().showMessage("Redacted summary saved.", 5000)
 
 
+def _display_check(window, title, output) -> None:
+    dialog = QDialog(window)
+    dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+    dialog.setWindowTitle(title)
+    dialog.resize(650, 460)
+    layout = QVBoxLayout(dialog)
+    details = QPlainTextEdit(output)
+    details.setObjectName("localCheckDetails")
+    details.setReadOnly(True)
+    layout.addWidget(details)
+    button = QPushButton("Close")
+    button.clicked.connect(dialog.accept)
+    layout.addWidget(button)
+    dialog.open()
+
+
+def _bind_local_checks(window, record, inventory=windows_inventory, web=check_loopback_http) -> None:
+    results = Queue(maxsize=1)
+    timer = QTimer(window)
+    timer.setInterval(100)
+
+    def complete():
+        try:
+            title, output = results.get_nowait()
+        except Empty:
+            return
+        timer.stop()
+        host_action.setEnabled(True)
+        web_action.setEnabled(True)
+        window.statusBar().clearMessage()
+        record(f"{title} finished")
+        _display_check(window, title, output)
+
+    timer.timeout.connect(complete)
+
+    def start(title, action):
+        def worker():
+            try:
+                output = action()
+            except Exception:
+                output = "The check could not be completed."
+            results.put_nowait((title, output))
+        host_action.setEnabled(False)
+        web_action.setEnabled(False)
+        window.statusBar().showMessage(f"{title} running…")
+        Thread(target=worker, daemon=True, name="red-night-local-check").start()
+        timer.start()
+
+    def choose_local():
+        url, accepted = QInputDialog.getText(
+            window, "Local web / API check",
+            "One local HTTP(S) URL. The check sends only HEAD and never follows redirects.",
+        )
+        if not accepted:
+            return
+        try:
+            loopback_endpoint(url.strip())
+        except ValueError:
+            QMessageBox.warning(window, "Invalid local URL",
+                                "Use http://localhost:port, http://127.0.0.1:port, or http://[::1]:port. HTTPS is also supported.")
+            return
+        start("Local web check", lambda: web(url.strip()))
+
+    checks = window.menuBar().addMenu("&Checks")
+    host_action = checks.addAction("&Windows host inventory", lambda: start("Windows host inventory", inventory))
+    host_action.setObjectName("windowsHostInventoryAction")
+    web_action = checks.addAction("&Local web / API check…", choose_local)
+    web_action.setObjectName("localWebCheckAction")
+
+
 def _bind_preview_menu(window, choose_report=_choose_report) -> None:
     history: deque[str] = deque(maxlen=25)
     latest: tuple[SarifSummary, Path] | None = None
@@ -119,6 +194,7 @@ def _bind_preview_menu(window, choose_report=_choose_report) -> None:
         )
 
     audit_menu.addAction("View session &history", show_audit)
+    _bind_local_checks(window, record)
     for button, label, icon, action in zip(window.offline_shortcuts, (
         "Open SARIF", "Session History",
     ), ("import", "audit"), (load, show_audit)):
@@ -179,10 +255,26 @@ def main() -> int:
             raise RuntimeError(f"Wrong offline view: {view}")
         if "private" in visible_text or "synthetic-private-id" in visible_text:
             raise RuntimeError("Raw fixture content was visible")
+    inventory_action = window.findChild(QAction, "windowsHostInventoryAction")
+    if inventory_action is None:
+        raise RuntimeError("Installed preview is missing Windows host inventory")
+    inventory_action.trigger()
+    deadline = QElapsedTimer()
+    deadline.start()
+    details = window.findChild(QPlainTextEdit, "localCheckDetails")
+    while details is None and deadline.elapsed() < 25000:
+        app.processEvents(QEventLoop.ProcessEventsFlag.AllEvents, 100)
+        sleep(0.025)
+        details = window.findChild(QPlainTextEdit, "localCheckDetails")
+    if details is None or "Windows Firewall (effective profile settings):" not in details.toPlainText():
+        raise RuntimeError("Installed preview could not display Windows host inventory")
+    if "No scan or settings changes were performed." not in details.toPlainText():
+        raise RuntimeError("Installed inventory omitted the scope note")
+    details.window().close()
     window.close()
     marker = Path(os.environ["TEMP"]) / "RedNightOfflinePreview.smoke.json"
     pending = marker.with_suffix(".tmp")
-    pending.write_text(json.dumps({"findings": True, "report_preview": True}), encoding="utf-8")
+    pending.write_text(json.dumps({"findings": True, "report_preview": True, "host_inventory": True}), encoding="utf-8")
     pending.replace(marker)
     return 0
 

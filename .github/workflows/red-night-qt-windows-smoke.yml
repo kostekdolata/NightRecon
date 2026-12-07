@@ -1,7 +1,7 @@
 name: Red Night Qt Windows Smoke Test
 
 # Keep the initial rollout on the dedicated UI branch. The job does not
-# install the Red engine, run discovery, or use secrets.
+# install the Red engine, scan targets, or use secrets. Local checks run only against the runner itself.
 on:
   push:
     branches:
@@ -56,6 +56,7 @@ jobs:
           tests.test_qt_operations_bridge
           tests.test_offline_sarif
           tests.test_offline_preview_menu
+          tests.test_local_checks
 
       - name: Freeze the offline preview and verify the Windows installer
         env:

@@ -106,13 +106,61 @@ class TestOfflinePreviewMenu(unittest.TestCase):
                 finally:
                     window.close()
 
+    def test_local_checks_menus_are_manual_and_report_to_the_user(self):
+        from PySide6.QtGui import QAction
+        from PySide6.QtTest import QTest
+        from PySide6.QtWidgets import QDialog, QPlainTextEdit
+        from installer.windows import offline_preview as preview
+        from unittest.mock import Mock
+
+        inventory = Mock(return_value="Test host inventory")
+        web = Mock(return_value="Test localhost response")
+        events = []
+        window = preview.build_window(enable_host_inventory=False)
+        self.addCleanup(window.close)
+        preview._bind_local_checks(window, events.append, inventory, web)
+        window.show()
+        host_action = window.findChild(QAction, "windowsHostInventoryAction")
+        web_action = window.findChild(QAction, "localWebCheckAction")
+        inventory.assert_not_called()
+        web.assert_not_called()
+
+        def verify_dialog(expected):
+            for _ in range(100):
+                details = window.findChild(QPlainTextEdit, "localCheckDetails")
+                if details is not None and details.window().isVisible():
+                    break
+                QTest.qWait(25)
+            else:
+                self.fail("No local-check dialog appeared")
+            self.assertTrue(details.isReadOnly())
+            self.assertEqual(details.toPlainText(), expected)
+            self.assertIsInstance(details.window(), QDialog)
+            details.window().accept()
+
+        host_action.trigger()
+        self.assertFalse(web_action.isEnabled())
+        verify_dialog("Test host inventory")
+        inventory.assert_called_once_with()
+        with patch.object(preview.QInputDialog, "getText", return_value=("http://192.0.2.1", True)), \
+                patch.object(preview.QMessageBox, "warning") as warning:
+            web_action.trigger()
+        warning.assert_called_once()
+        web.assert_not_called()
+        with patch.object(preview.QInputDialog, "getText", return_value=("http://localhost:8080/health", True)):
+            web_action.trigger()
+        verify_dialog("Test localhost response")
+        web.assert_called_once_with("http://localhost:8080/health")
+        self.assertEqual(events, ["Windows host inventory finished", "Local web check finished"])
+
     def test_import_export_and_history_never_expose_source_content(self):
         from installer.windows import offline_preview as preview
 
         window = preview.build_window(enable_host_inventory=False)
         self.addCleanup(window.close)
         preview._bind_preview_menu(window)
-        file_menu, audit_menu = (action.menu() for action in window.menuBar().actions())
+        menus = {action.text(): action.menu() for action in window.menuBar().actions()}
+        file_menu, audit_menu = menus["&File"], menus["&Audit"]
         load, save, clear = file_menu.actions()
         self.assertFalse(save.isEnabled())
         self.assertFalse(window.windowIcon().isNull())

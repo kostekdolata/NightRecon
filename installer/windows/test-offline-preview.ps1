@@ -53,7 +53,7 @@ try {
     if (-not (Test-Path $Marker)) { throw "No smoke result from Start-menu launch." }
     if (-not (Test-Path $Snapshot)) { throw "The installed dashboard screenshot was not captured." }
     $Result = Get-Content $Marker -Raw | ConvertFrom-Json
-    if (-not $Result.findings -or -not $Result.report_preview) { throw "Offline UI check failed." }
+    if (-not $Result.findings -or -not $Result.report_preview -or -not $Result.host_inventory) { throw "Offline UI check failed." }
 } finally {
     Remove-Item Env:REDNIGHT_OFFLINE_PREVIEW_SMOKE -ErrorAction SilentlyContinue
     Remove-Item Env:REDNIGHT_OFFLINE_PREVIEW_SNAPSHOT -ErrorAction SilentlyContinue
